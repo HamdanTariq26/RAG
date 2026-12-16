@@ -1,0 +1,72 @@
+"""Run the experiment DAG sequentially and notify on process completion."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import traceback
+import urllib.request
+
+from .data import ROOT
+from src.rag.natural_questions import write_json
+
+def stage(name, args, outputs):
+    directory=ROOT/"queue"
+    directory.mkdir(exist_ok=True,parents=True)
+    marker=directory/f"{name}.json"
+    if marker.exists() and all(Path(p).is_file() for p in outputs):
+        return
+    started=time.time()
+    log=directory/f"{name}.log"
+    with log.open("a",encoding="utf8") as stream:
+        stream.write(f"\n{started} {args}\n")
+        stream.flush()
+        subprocess.run([sys.executable,"-B",*args],stdout=stream,stderr=subprocess.STDOUT,check=True)
+    if not all(Path(p).is_file() for p in outputs):
+        raise RuntimeError(f"{name} did not produce all expected files")
+    write_json(marker,dict(command=args,started=started,elapsed=time.time()-started,log=str(log),outputs=list(map(str,outputs))))
+
+def main():
+    ROOT.mkdir(parents=True,exist_ok=True)
+    directory=ROOT/"queue"
+    directory.mkdir(exist_ok=True)
+    state="failed"
+    try:
+        smoke=Path("data/nq/overfit-p13.json")
+        stage("overfit",["train_nq_smoke.py","--epochs","24","--output",str(smoke)],[smoke])
+        evidence=json.loads(smoke.read_text(encoding="utf8"))
+        if evidence["after"]["metrics"]["exact_match_count"]!=evidence["configuration"]["examples"]:
+            raise RuntimeError("Overfit check failed")
+        stage("benchmark",["-m","experiments.benchmark"],[ROOT/"benchmark.json"])
+        for split in ("train","dev"):
+            dest=Path(f"data/squad/{split}-v1.1.json")
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            if not dest.exists():
+                partial=dest.with_suffix(".download")
+                urllib.request.urlretrieve(f"https://rajpurkar.github.io/SQuAD-explorer/dataset/{dest.name}",partial)
+                json.loads(partial.read_text(encoding="utf8"))
+                os.replace(partial,dest)
+        stage("index",["-m","experiments.data"],[ROOT/"squad/manifest.json"])
+        for ds in ("nq","squad"):
+            fit=ROOT/ds/"fit"
+            stride=json.loads((ROOT/"benchmark.json").read_text())["accumulation"]
+            stage(ds+"-interrupt",["-m","experiments.train",ds,"--interrupt-after",str(stride)],[fit/"resume.pt"])
+            stage(ds+"-fit",["-m","experiments.train",ds],[fit/"weights.pt",fit/"curve.json"])
+            from .evaluate import VARIANTS
+            stage(ds+"-eval",["-m","experiments.evaluate",ds],[ROOT/ds/f"{mode}.json" for mode in VARIANTS])
+        stage("aggregate",["-m","experiments.aggregate"],[ROOT/"results.csv"])
+        state="complete"
+    except Exception:
+        (directory/"failure.log").write_text(traceback.format_exc(),encoding="utf8")
+        raise
+    finally:
+        write_json(directory/"notification.json",dict(state=state,time=time.time()))
+        print("P13 queue "+state,flush=True)
+        if os.name=="nt":
+            import winsound
+            winsound.MessageBeep()
+
+if __name__=="__main__":
+    main()
