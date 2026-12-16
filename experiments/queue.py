@@ -62,6 +62,8 @@ def main():
             stage(ds+"-eval",["-m","experiments.evaluate",ds],[ROOT/ds/f"{mode}.json" for mode in VARIANTS])
         stage("aggregate",["-m","experiments.aggregate"],[ROOT/"results.csv"])
         stage("internals",["-m","experiments.inspect_model"],[ROOT/"internals.png",ROOT/"internals.json",ROOT/"curves.png"])
+        stage("capacity",["-m","experiments.capacity"],[ROOT/"capacity.json"])
+        stage("verify",["-m","experiments.verify"],[ROOT/"verification.json"])
         state="complete"
     except Exception:
         (directory/"failure.log").write_text(traceback.format_exc(),encoding="utf8")
