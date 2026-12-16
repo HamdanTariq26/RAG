@@ -1,0 +1,22 @@
+{
+  "sources": {
+    "train": "e542ca0876138cdba632967cd8dede0bb719438b5b8b7a2c71d7eee069663190",
+    "dev": "95ab55300a28f079302502da5fe48b0e4ced4b25e111fa03d08cb1ba361834c1",
+    "test": "480cfe1d5b81bedd879ffe7c6a9ec294d317811e71c44daabfe242ca9d719d46"
+  },
+  "context_tokens_match": true,
+  "target_tokens_match": true,
+  "dev_ids": [
+    "dev-0",
+    "dev-1"
+  ],
+  "frozen_loss": 103.26058959960938,
+  "reference_loss": 103.26060485839844,
+  "prediction": "\"\"She Loves you\"\"I love you\"I'm the only one who sings does he love me with",
+  "reference_prediction": "\"\"She Loves you\"\"I love you\"I'm the only one who sings does he love me with",
+  "passage_count": 100000,
+  "score_shape": [
+    50,
+    50
+  ]
+}

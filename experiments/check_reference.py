@@ -1,9 +1,10 @@
 """Inference-only comparison with the public Transformers RAG-Sequence port."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import torch
-from transformers import RagSequenceForGeneration
+from transformers import BartTokenizer, RagRetriever, RagSequenceForGeneration
 
 from experiments.full_nq import INDEX, K, loss_batch, splits
 from src.rag.natural_questions import write_json
@@ -38,6 +39,35 @@ def check():
         for q, idx in zip(decoded, ids)
     ]
     labels = target_ids(g.tokenizer, answers, device)
+    docs = [
+        {
+            "title": [r.passages[j].title for j in indices],
+            "text": [r.passages[j].text for j in indices],
+        }
+        for indices in ids
+    ]
+    reader = SimpleNamespace(generator_tokenizer=g.tokenizer, config=reference.config)
+    context_ids, masks = RagRetriever.postprocess_docs(
+        reader, docs, decoded, " ", K, "pt"
+    )
+    torch.testing.assert_close(
+        context_ids, torch.cat([c.input_ids.cpu() for c in contexts])
+    )
+    torch.testing.assert_close(
+        masks, torch.cat([c.attention_mask.cpu() for c in contexts])
+    )
+    slow = BartTokenizer.from_pretrained(
+        "facebook/bart-large", revision=g.model.config._commit_hash
+    )
+    gold = slow(
+        list(answers),
+        add_prefix_space=True,
+        truncation=True,
+        max_length=25,
+        padding=True,
+        return_tensors="pt",
+    ).input_ids
+    torch.testing.assert_close(gold, labels.cpu())
     expected = reference(
         context_input_ids=torch.cat([c.input_ids for c in contexts]),
         context_attention_mask=torch.cat([c.attention_mask for c in contexts]),
@@ -82,6 +112,8 @@ def check():
         out / "frozen-check.json",
         {
             "sources": hashes,
+            "context_tokens_match": True,
+            "target_tokens_match": True,
             "dev_ids": [row["id"] for row in rows["dev"][:2]],
             "frozen_loss": actual.item(),
             "reference_loss": expected.item(),
