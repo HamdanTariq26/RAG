@@ -12,12 +12,31 @@ from transformers import (
 
 CONTEXT_MODEL = "facebook/dpr-ctx_encoder-single-nq-base"
 QUESTION_MODEL = "facebook/dpr-question_encoder-single-nq-base"
+PASSAGE_BATCH_SIZE = 32
 
 
 @dataclass(frozen=True)
 class Passage:
     title: str
     text: str
+    id: str | None = None
+
+
+class DPRQuestionEmbedder:
+    def __init__(self, model_id: str, device: torch.device, *, revision: str | None = None):
+        self.device = device
+        self.tokenizer = DPRQuestionEncoderTokenizerFast.from_pretrained(model_id, revision=revision)
+        self.encoder = DPRQuestionEncoder.from_pretrained(model_id, revision=revision)
+        self.encoder.to(device).eval().requires_grad_(False)
+
+    def tokenize(self, question: str):
+        return self.tokenizer(
+            question, truncation=True, max_length=64, return_tensors="pt",
+        ).to(self.device)
+
+    @torch.inference_mode()
+    def encode(self, question: str) -> torch.Tensor:
+        return self.encoder(**self.tokenize(question)).pooler_output  # [1, 768]
 
 
 class DPRRetriever:
@@ -31,25 +50,24 @@ class DPRRetriever:
         tokenizer = DPRContextEncoderTokenizerFast.from_pretrained(CONTEXT_MODEL)
         encoder = DPRContextEncoder.from_pretrained(CONTEXT_MODEL)
         encoder.to(device).eval().requires_grad_(False)
-        inputs = tokenizer(
-            [passage.title for passage in passages],
-            [passage.text for passage in passages],
-            padding=True, truncation=True, max_length=256, return_tensors="pt",
-        ).to(device)
-        self.passage_vectors = encoder(**inputs).pooler_output  # [N, 768]
+        embeddings = []
+        for start in range(0, len(passages), PASSAGE_BATCH_SIZE):
+            batch = passages[start:start + PASSAGE_BATCH_SIZE]
+            inputs = tokenizer(
+                [passage.title for passage in batch],
+                [passage.text for passage in batch],
+                padding=True, truncation=True, max_length=256, return_tensors="pt",
+            ).to(device)
+            embeddings.append(encoder(**inputs).pooler_output)
+        self.passage_vectors = torch.cat(embeddings, dim=0)  # [N, 768]
         del encoder
 
-        self.tokenizer = DPRQuestionEncoderTokenizerFast.from_pretrained(QUESTION_MODEL)
-        self.encoder = DPRQuestionEncoder.from_pretrained(QUESTION_MODEL)
-        self.encoder.to(device).eval().requires_grad_(False)
+        self.question_encoder = DPRQuestionEmbedder(QUESTION_MODEL, device)
 
     @torch.inference_mode()
     def retrieve(self, question: str, k: int) -> tuple[list[Passage], torch.Tensor]:
         if not 1 <= k <= len(self.passages):
             raise ValueError(f"k must be between 1 and {len(self.passages)}.")
-        inputs = self.tokenizer(
-            question, truncation=True, max_length=64, return_tensors="pt",
-        ).to(self.device)
-        query = self.encoder(**inputs).pooler_output[0]  # [768]
+        query = self.question_encoder.encode(question)[0]
         scores, indices = (self.passage_vectors @ query).topk(k)
         return [self.passages[index] for index in indices.tolist()], scores

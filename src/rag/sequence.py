@@ -21,7 +21,10 @@ def answer_question(question, retriever, generator, k):
         "question": question,
         "answer": answers[order[0]],
         "passages": [
-            {"title": passage.title, "text": passage.text, "weight": weight}
+            {
+                "title": passage.title, "text": passage.text, "weight": weight,
+                **({"id": passage.id} if passage.id is not None else {}),
+            }
             for passage, weight in zip(passages, weights)
         ],
         "candidates": [
