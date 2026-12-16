@@ -15,6 +15,12 @@ def main():
     for ds in ("nq", "squad"):
         errors = {}
         reference = None
+        evidence = {}
+        if ds == "squad":
+            split = json.loads(
+                (ROOT / ds / "questions.json").read_text(encoding="utf8")
+            )
+            evidence = {q["id"]: q["evidence_id"] for q in split["dev"]}
         for mode in VARIANTS:
             path = ROOT / ds / f"{mode}.json"
             artifact = json.loads(path.read_text(encoding="utf8"))
@@ -42,6 +48,20 @@ def main():
                     retrieval_hit_percent=sum(p["hit"] for p in predictions)
                     * 100
                     / len(ids)
+                    if mode != "frequency"
+                    else None,
+                    annotated_evidence_recall_percent=100
+                    * sum(evidence[p["id"]] in p["passage_ids"] for p in predictions)
+                    / len(ids)
+                    if evidence and mode != "frequency"
+                    else None,
+                    correct_answer_in_candidates=sum(
+                        any(
+                            exact_match(c["text"], p["answers"])
+                            for c in p["candidates"]
+                        )
+                        for p in predictions
+                    )
                     if mode != "frequency"
                     else None,
                     gained=gained,
