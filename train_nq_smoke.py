@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from src.rag.evaluation import exact_match
-from src.rag.generation import GENERATOR_MODEL, BartGenerator
+from src.rag.generation import CONTEXT_FORMATS, GENERATOR_MODEL, BartGenerator
 from src.rag.natural_questions import read_questions, write_json
 from src.rag.sequence import answer_question
 from src.rag.training import rag_sequence_loss
@@ -79,6 +79,7 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("data/nq/overfit-smoke.json"))
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--context-format", choices=CONTEXT_FORMATS, default="pilot")
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("--epochs must be positive")
@@ -94,7 +95,7 @@ def main():
     scaler = torch.amp.GradScaler("cuda", enabled=not bf16)
 
     retriever = WikiFaissRetriever(args.index_dir, device)
-    generator = BartGenerator(device, context_format="pilot")
+    generator = BartGenerator(device, context_format=args.context_format)
     question = retriever.question_encoder.encoder
     model = generator.model
     before = inspect_predictions(examples, retriever, generator, dtype)
@@ -156,6 +157,7 @@ def main():
     report = {
         "configuration": {
             "generator": GENERATOR_MODEL,
+            "context_format": args.context_format,
             "generator_revision": getattr(model.config, "_commit_hash", None),
             "train_source_sha256": file_sha256(args.train_file),
             "selection_sha256": file_sha256(args.selection),
