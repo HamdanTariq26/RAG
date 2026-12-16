@@ -6,16 +6,19 @@ import json
 import random
 import re
 import sqlite3
-from dataclasses import replace
 from collections import Counter
+from dataclasses import replace
+
 import numpy as np
 import torch
-from .data import ROOT, load_data
-from src.rag.generation import BartGenerator
+
 from src.rag.evaluation import answer_tokens, exact_match
+from src.rag.generation import BartGenerator
 from src.rag.natural_questions import write_json
 from src.rag.sequence import marginal_log_probs
 from src.rag.wiki_index import file_sha256
+
+from .data import ROOT, load_data
 
 VARIANTS = ("baseline", "k1", "bm25", "short", "untitled", "random", "frequency")
 
@@ -76,10 +79,11 @@ def evaluate(dataset):
     directory = ROOT / dataset
     full = dataset == "nq-full"
     if full:
-        from .full_nq import splits, INDEX, WikiFaissRetriever
+        from .full_nq import INDEX, WikiFaissRetriever, splits
+        from .full_nq import ROOT as full_directory
 
-        from .full_nq import ROOT as directory
-        from src.rag.nq_reference import NQGenerator, question_text, TEST_LENGTH
+        directory = full_directory
+        from src.rag.nq_reference import TEST_LENGTH, NQGenerator, question_text
 
         rows, hashes = splits()
         r = WikiFaissRetriever(INDEX, torch.device("cuda"))
@@ -116,18 +120,18 @@ def evaluate(dataset):
     fingerprint = file_sha256(weights)
     for mode in VARIANTS:
         path = directory / f"{mode}.json"
-        config = dict(
-            dataset=dataset,
-            variant=mode,
-            seed=42,
-            checkpoint_sha256=fingerprint,
-            k=1 if mode == "k1" else (50 if full else 5),
-            reference_input=True,
-            decoding="greedy thorough",
-            max_new_tokens=24,
-            precision="float32",
-            generator_passage_words=50 if mode == "short" else None,
-        )
+        config = {
+            "dataset": dataset,
+            "variant": mode,
+            "seed": 42,
+            "checkpoint_sha256": fingerprint,
+            "k": 1 if mode == "k1" else (50 if full else 5),
+            "reference_input": True,
+            "decoding": "greedy thorough",
+            "max_new_tokens": 24,
+            "precision": "float32",
+            "generator_passage_words": 50 if mode == "short" else None,
+        }
         if full:
             config.pop("max_new_tokens")
             config.update(
@@ -152,6 +156,8 @@ def evaluate(dataset):
             prediction = common
             if mode != "frequency":
                 passages, scores = policy.retrieve(row, mode, config["k"])
+                if len({p.id for p in passages}) != config["k"]:
+                    raise ValueError("Missing or duplicate retrieved passage IDs")
                 if mode == "short":
                     passages = [
                         replace(p, text=" ".join(p.text.split()[:50])) for p in passages
@@ -167,7 +173,7 @@ def evaluate(dataset):
                 if not torch.isfinite(marginal).all():
                     raise ValueError("Non-finite candidate score")
                 candidates = [
-                    dict(text=texts[i], score=marginal[i].item())
+                    {"text": texts[i], "score": marginal[i].item()}
                     for i in marginal.argsort(descending=True).tolist()
                 ]
                 prediction = candidates[0]["text"]
@@ -178,26 +184,26 @@ def evaluate(dataset):
                 for a in aliases
             )
             records.append(
-                dict(
-                    id=row["id"],
-                    question=row["question"],
-                    answers=row["answers"],
-                    prediction=prediction,
-                    hit=hit,
-                    em=exact_match(prediction, row["answers"]),
-                    passage_ids=[p.id for p in passages],
-                    candidates=candidates,
-                )
+                {
+                    "id": row["id"],
+                    "question": row["question"],
+                    "answers": row["answers"],
+                    "prediction": prediction,
+                    "hit": hit,
+                    "em": exact_match(prediction, row["answers"]),
+                    "passage_ids": [p.id for p in passages],
+                    "candidates": candidates,
+                }
             )
             if full and len(records) % 25 and len(records) != len(evaluation):
                 continue
             write_json(
                 path,
-                dict(
-                    config=config,
-                    predictions=records,
-                    complete=len(records) == len(evaluation),
-                ),
+                {
+                    "config": config,
+                    "predictions": records,
+                    "complete": len(records) == len(evaluation),
+                },
             )
         print(dataset, mode, len(records), sum(x["em"] for x in records), flush=True)
     policy.db.close()

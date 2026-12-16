@@ -1,6 +1,7 @@
 """BART conventions for the released RAG-Sequence implementation."""
 
 import torch
+
 from .generation import BartGenerator
 
 SOURCE_LENGTH = 128
@@ -58,9 +59,10 @@ class NQGenerator(BartGenerator):
     def score_candidates(self, question, passages, max_length=TEST_LENGTH):
         inputs = self.context_inputs(question, passages)
         encoded = self.model.get_encoder()(**inputs)
-        context = dict(encoder_outputs=encoded, attention_mask=inputs.attention_mask)
+        context = {"encoder_outputs": encoded, "attention_mask": inputs.attention_mask}
         generated = self.model.generate(
             **context,
+            early_stopping=False,
             min_length=1,
             max_length=max_length,
             num_beams=1,
@@ -70,6 +72,7 @@ class NQGenerator(BartGenerator):
             bad_words_ids=[[0, 0]],
             use_cache=True,
         )
+        exclude_bos = generated[:, 1].eq(self.tokenizer.bos_token_id).all().item()
         unique = dict.fromkeys(map(tuple, generated.tolist()))
         texts, scores = [], []
         for candidate in unique:
@@ -78,7 +81,7 @@ class NQGenerator(BartGenerator):
                 **context, decoder_input_ids=ids, use_cache=False
             ).logits
             scores.append(
-                next_token_scores(logits, ids, self.tokenizer.pad_token_id, True)
+                next_token_scores(logits, ids, self.tokenizer.pad_token_id, exclude_bos)
             )
             texts.append(
                 self.tokenizer.decode(candidate, skip_special_tokens=True).strip()

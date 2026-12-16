@@ -3,24 +3,25 @@
 import ast
 import csv
 import json
+import math
 import random
+import shutil
 from pathlib import Path
 
 import faiss
 import torch
 from transformers import get_linear_schedule_with_warmup
-import math
 
 from experiments.train import atomic_save
+from src.rag.evaluation import exact_match
+from src.rag.natural_questions import DPR_QA_ROOT, download_if_missing, write_json
 from src.rag.nq_reference import (
+    TARGET_LENGTH,
     NQGenerator,
     next_token_scores,
     question_text,
     target_ids,
-    TARGET_LENGTH,
 )
-from src.rag.evaluation import exact_match
-from src.rag.natural_questions import download_if_missing, DPR_QA_ROOT, write_json
 from src.rag.sequence import marginal_log_probs
 from src.rag.wiki_index import WikiFaissRetriever, file_sha256
 
@@ -29,6 +30,11 @@ INDEX = Path("data/wiki/nq-100k")
 BATCH = 32
 EPOCHS = 3
 K = 5
+SOURCE_HASHES = {
+    "train": "e542ca0876138cdba632967cd8dede0bb719438b5b8b7a2c71d7eee069663190",
+    "dev": "95ab55300a28f079302502da5fe48b0e4ced4b25e111fa03d08cb1ba361834c1",
+    "test": "480cfe1d5b81bedd879ffe7c6a9ec294d317811e71c44daabfe242ca9d719d46",
+}
 
 
 def splits():
@@ -39,9 +45,11 @@ def splits():
         path.parent.mkdir(exist_ok=True, parents=True)
         download_if_missing(f"{DPR_QA_ROOT}/{path.name}", path)
         hashes[split] = file_sha256(path)
+        if hashes[split] != SOURCE_HASHES[split]:
+            raise ValueError(f"Unexpected Open-NQ source hash for {path}")
         with path.open(encoding="utf-8-sig", newline="") as stream:
             rows[split] = [
-                dict(id=f"{split}-{i}", question=q, answers=ast.literal_eval(a))
+                {"id": f"{split}-{i}", "question": q, "answers": ast.literal_eval(a)}
                 for i, (q, a) in enumerate(csv.reader(stream, delimiter="\t"))
             ]
         if any(not r["answers"] or not r["question"].strip() for r in rows[split]):
@@ -100,18 +108,29 @@ def validate(rows, retriever, generator, epoch, config):
         if not torch.isfinite(score).all():
             raise ValueError("Invalid dev score")
         prediction = candidates[score.argmax().item()]
+        dev_nll = loss_batch(
+            [(row["question"], row["answers"][0])], retriever, generator
+        ).item()
+        if not math.isfinite(dev_nll):
+            raise ValueError("Non-finite dev loss")
         predictions.append(
-            dict(
-                id=row["id"],
-                prediction=prediction,
-                answers=row["answers"],
-                em=exact_match(prediction, row["answers"]),
-                passage_ids=[p.id for p in passages],
-            )
+            {
+                "id": row["id"],
+                "prediction": prediction,
+                "nll": dev_nll,
+                "answers": row["answers"],
+                "em": exact_match(prediction, row["answers"]),
+                "passage_ids": [p.id for p in passages],
+            }
         )
         if len(predictions) % 100 == 0 or len(predictions) == len(rows):
-            write_json(path, dict(config=config, epoch=epoch, predictions=predictions))
-    return sum(x["em"] for x in predictions) / len(rows)
+            write_json(
+                path, {"config": config, "epoch": epoch, "predictions": predictions}
+            )
+    return (
+        sum(x["em"] for x in predictions) / len(rows),
+        sum(x["nll"] for x in predictions) / len(rows),
+    )
 
 
 def train(interrupt=False):
@@ -145,30 +164,30 @@ def train(interrupt=False):
     )
     updates = math.ceil(len(pairs) / BATCH) * EPOCHS
     scheduler = get_linear_schedule_with_warmup(opt, 0, updates)
-    cfg = dict(
-        sources=hashes,
-        index=file_sha256(INDEX / "manifest.json"),
-        questions={s: len(v) for s, v in rows.items()},
-        pairs_per_epoch=len(pairs),
-        epochs=EPOCHS,
-        seed=42,
-        top_k=K,
-        effective_batch=BATCH,
-        optimizer="AdamW",
-        weight_decay=0.0,
-        lr=5e-5,
-        schedule="linear",
-        warmup=0,
-        updates=updates,
-        microbatch=2,
-        clip=1.0,
-        source_length=128,
-        target_length=25,
-        label_smoothing=0.0,
-        protocol="nq-reference-v1",
-        precision="bf16",
-        generator=g.model.config._commit_hash,
-    )
+    cfg = {
+        "sources": hashes,
+        "index": file_sha256(INDEX / "manifest.json"),
+        "questions": {s: len(v) for s, v in rows.items()},
+        "pairs_per_epoch": len(pairs),
+        "epochs": EPOCHS,
+        "seed": 42,
+        "top_k": K,
+        "effective_batch": BATCH,
+        "optimizer": "AdamW",
+        "weight_decay": 0.0,
+        "lr": 5e-5,
+        "schedule": "linear",
+        "warmup": 0,
+        "updates": updates,
+        "microbatch": 2,
+        "clip": 1.0,
+        "source_length": 128,
+        "target_length": 25,
+        "label_smoothing": 0.0,
+        "protocol": "nq-reference-v1",
+        "precision": "bf16",
+        "generator": g.model.config._commit_hash,
+    }
     prior = fit / "resume.pt"
     offset = 0
     history = []
@@ -184,6 +203,12 @@ def train(interrupt=False):
         torch.cuda.set_rng_state(state["cuda"])
         offset, history = state["offset"], state["history"]
         del state
+        if (
+            scheduler.last_epoch != len(history)
+            or not history
+            or history[-1]["offset"] != offset
+        ):
+            raise ValueError("Resume offset, history and scheduler disagree")
         print("Restored", offset, flush=True)
     write_json(fit / "config.json", cfg)
     metrics = []
@@ -213,21 +238,21 @@ def train(interrupt=False):
             opt.step()
             scheduler.step()
             offset = epoch * len(order) + i + len(batch)
-            history.append(dict(offset=offset, nll=total, lr=lr))
+            history.append({"offset": offset, "nll": total, "lr": lr})
             if interrupt or len(history) % 128 == 0 or i + len(batch) == len(order):
                 atomic_save(
                     prior,
-                    dict(
-                        config=cfg,
-                        bart=bart.state_dict(),
-                        query=query.state_dict(),
-                        optimizer=opt.state_dict(),
-                        scheduler=scheduler.state_dict(),
-                        cpu=torch.get_rng_state(),
-                        cuda=torch.cuda.get_rng_state(),
-                        offset=offset,
-                        history=history,
-                    ),
+                    {
+                        "config": cfg,
+                        "bart": bart.state_dict(),
+                        "query": query.state_dict(),
+                        "optimizer": opt.state_dict(),
+                        "scheduler": scheduler.state_dict(),
+                        "cpu": torch.get_rng_state(),
+                        "cuda": torch.cuda.get_rng_state(),
+                        "offset": offset,
+                        "history": history,
+                    },
                 )
                 write_json(fit / "curve.json", history)
                 print(
@@ -241,28 +266,33 @@ def train(interrupt=False):
                     return
         bart.eval()
         query.eval()
-        em = validate(rows["dev"], r, g, epoch + 1, cfg)
-        metric = dict(epoch=epoch + 1, dev_em=em, offset=offset)
+        em, dev_nll = validate(rows["dev"], r, g, epoch + 1, cfg)
+        metric = {
+            "epoch": epoch + 1,
+            "dev_em": em,
+            "dev_nll": dev_nll,
+            "offset": offset,
+        }
         atomic_save(
             fit / f"epoch-{epoch + 1}.pt",
-            dict(
-                config=cfg,
-                bart=bart.state_dict(),
-                query=query.state_dict(),
-                selection=metric,
-            ),
+            {
+                "config": cfg,
+                "bart": bart.state_dict(),
+                "query": query.state_dict(),
+                "selection": metric,
+            },
         )
         write_json(fit / f"epoch-{epoch + 1}.json", metric)
         metrics.append(metric)
+        print("Dev metrics", metric, flush=True)
         bart.train()
         query.train()
     best = max(metrics, key=lambda item: item["dev_em"])
     source = fit / f"epoch-{best['epoch']}.pt"
     write_json(
         fit / "selection.json",
-        dict(best=best, epochs=metrics, sha256=file_sha256(source)),
+        {"best": best, "epochs": metrics, "sha256": file_sha256(source)},
     )
-    import shutil
 
     shutil.copyfile(source, fit / "weights.partial")
     (fit / "weights.partial").replace(fit / "weights.pt")
