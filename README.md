@@ -1,4 +1,4 @@
-# P13 � Retrieval-Augmented Generation
+# P13 · Retrieval-Augmented Generation
 
 ## Full Natural Questions run
 
@@ -8,11 +8,13 @@ With the existing 100,000-passage Wiki-DPR index and the Falcon environment, sta
 .\.venv\Scripts\python.exe -B -m experiments.full_queue
 ```
 
-The queue consumes all rows of the DPR Open-NQ train release and expands every annotated answer separately. The release has 79,168 training rows, 8,757 dev and 3,610 test. These are each one below Table 7 of Lewis et al. The dev file is fingerprinted and reserved. The score and all paired retrieval evaluations use the complete official test file. Appendix A specifies greedy Thorough Decoding with 50 passages. The top-one variant changes the count to one. BM25 and random change passage selection only. The reader-length variant takes the first 50 words and the untitled variant removes the title from BART input.
+The queue consumes all rows of the DPR Open-NQ train release and expands every annotated answer separately. The release has 79,168 training rows, 8,757 dev and 3,610 test. These are each one below Table 7 of Lewis et al. Three input hashes are verified. Checkpoint selection uses all dev rows after every epoch. The score and all paired retrieval evaluations use the complete official test file. Appendix A specifies greedy Thorough Decoding with 50 passages. The top-one variant changes the count to one. BM25 and random change passage selection only. The reader-length variant takes the first 50 words and the untitled variant removes the title from BART input.
 
-The run starts from pretrained BART-large and the multiset DPR query encoder matching the cached index. Adam jointly minimizes negative marginal log likelihood over the top five documents. The two epochs, effective batch of 32, microbatch of two, seed 42, BF16 and learning rates 3e-5 and 1e-5 are local settings. The experiment uses the public DPR release. Exact identity with the authors' internal files, hyperparameters and initial weights is unverified.
+The audited queue starts from BART-large and multiset DPR. It uses three epochs, 96,676 training pairs per epoch, effective batch 32, microbatch two and BF16. The public CLI defaults give a shared 5e-5 rate with linear decay, zero warmup and AdamW with zero weight decay. See [the audit](NQ_AUDIT.md) for the source comparison and limitations.
 
-Back up data/p13/nq-full, data/nq/raw and data/wiki/nq-100k. The fit directory contains resume.pt with optimizer and RNG, config.json, curve.json and, once complete, weights.pt. Each periodic save occurs after 128 updates or at the epoch boundary. Progress resumes from the last complete save. Each evaluation file saves every 25 questions and at completion. The queue writes run.log, status.json and verified results.json and sounds a Windows notification on exit. A process killed by a power loss can leave a stale status. Relaunch the same command after a restart.
+Back up data/p13/nq-reference, data/nq/raw and data/wiki/nq-100k. The older 32-pair checkpoint under data/p13/nq-full uses an incompatible scoring objective. The new directory starts fresh. The queue saves fit/resume.pt with model, optimizer, scheduler, RNG and progress every 128 updates and at epoch boundaries. Dev predictions save every 100 questions and test predictions every 25. The selected model is fit/weights.pt. Reissue the same command after interruption. Monitor run.log or status.json and read results.json after verification. Windows sounds a notification on exit.
+
+Run `python -B -m experiments.check_reference` for frozen checks only. The earlier notebook, demo and pilot queue below target historical pilot experiments.
 
 ## Earlier P13 pilot experiments
 
@@ -68,7 +70,7 @@ The script caches DPR's Natural Questions train and dev QA tables in `data/nq/ra
 
 You can pass `--train-size`, `--dev-size`, `--seed`, and `--data-dir`. To use previously downloaded inputs, place `nq-train.qa.csv` and `nq-dev.qa.csv` in the selected data directory's `raw/` subfolder.
 
-[DPR data sources and NQ license references](https://github.com/facebookresearch/DPR/blob/main/dpr/data/download_data.py) · [Natural Questions dataset](https://github.com/google-research-datasets/natural-questions)
+[DPR data sources and NQ license references](https://github.com/facebookresearch/DPR/blob/main/dpr/data/download_data.py) Â· [Natural Questions dataset](https://github.com/google-research-datasets/natural-questions)
 
 ## Shared passage corpus
 
@@ -95,7 +97,7 @@ The builder samples 100,000 original 100-word passages from Wiki-DPR multiset sh
 
 The saved directory contains passage IDs and text, the FAISS binary, and a manifest with source revisions and file checksums. Use `--count`, `--seed`, `--shards`, and a new `--output-dir` for another sample.
 
-[Wiki-DPR release](https://huggingface.co/datasets/facebook/wiki_dpr) · [DPR multiset question encoder](https://huggingface.co/facebook/dpr-question_encoder-multiset-base)
+[Wiki-DPR release](https://huggingface.co/datasets/facebook/wiki_dpr) Â· [DPR multiset question encoder](https://huggingface.co/facebook/dpr-question_encoder-multiset-base)
 
 ## Frozen Natural Questions baseline
 
@@ -120,4 +122,4 @@ The pilot trains BART-large and the DPR question encoder jointly for two epochs 
 
 The frozen CLI and new joint-training runs default to the released RAG context layout, with the Wikipedia title and passage before the question and a fixed 300-token input limit. Previously saved joint checkpoints use the earlier question-first layout. The evaluator selects that layout when loading those checkpoints. Pass `--context-format pilot` to reproduce the existing frozen baseline.
 
-[Released RAG input builder](https://github.com/huggingface/transformers/blob/v4.57.6/src/transformers/models/rag/retrieval_rag.py) · [Released Natural Questions configuration](https://huggingface.co/facebook/rag-sequence-nq/blob/main/config.json)
+[Released RAG input builder](https://github.com/huggingface/transformers/blob/v4.57.6/src/transformers/models/rag/retrieval_rag.py) Â· [Released Natural Questions configuration](https://huggingface.co/facebook/rag-sequence-nq/blob/main/config.json)
