@@ -8,18 +8,26 @@ from pathlib import Path
 
 import faiss
 import torch
-from torch.nn import functional as F
+from transformers import get_linear_schedule_with_warmup
+import math
 
 from experiments.train import atomic_save
-from src.rag.generation import BartGenerator
+from src.rag.nq_reference import (
+    NQGenerator,
+    next_token_scores,
+    question_text,
+    target_ids,
+    TARGET_LENGTH,
+)
+from src.rag.evaluation import exact_match
 from src.rag.natural_questions import download_if_missing, DPR_QA_ROOT, write_json
 from src.rag.sequence import marginal_log_probs
 from src.rag.wiki_index import WikiFaissRetriever, file_sha256
 
-ROOT = Path("data/p13/nq-full")
+ROOT = Path("data/p13/nq-reference")
 INDEX = Path("data/wiki/nq-100k")
 BATCH = 32
-EPOCHS = 2
+EPOCHS = 3
 K = 5
 
 
@@ -44,13 +52,7 @@ def splits():
 def loss_batch(batch, r, g):
     questions, answers = zip(*batch)
     enc = r.question_encoder
-    tokens = enc.tokenizer(
-        list(questions),
-        padding=True,
-        truncation=True,
-        max_length=64,
-        return_tensors="pt",
-    ).to(r.device)
+    tokens, decoded = question_text(enc, questions)
     query = enc.encoder(**tokens).pooler_output
     _, ids = r.index.search(query.detach().float().cpu().numpy(), K)
     if (ids < 0).any():
@@ -64,25 +66,16 @@ def loss_batch(batch, r, g):
         scores = (docs.float() * query[:, None, :].float()).sum(-1)
     contexts = [
         g.context_inputs(q, [r.passages[j] for j in indices])
-        for q, indices in zip(questions, ids)
+        for q, indices in zip(decoded, ids)
     ]
     inputs = {name: torch.cat([x[name] for x in contexts]) for name in contexts[0]}
     width = int(inputs["attention_mask"].sum(-1).max())
     inputs = {k: v[:, :width] for k, v in inputs.items()}
-    labels = (
-        g.tokenizer(text_target=list(answers), padding=True, return_tensors="pt")
-        .input_ids.to(r.device)
-        .repeat_interleave(K, 0)
-    )
-    decoder = g.model.prepare_decoder_input_ids_from_labels(labels=labels)
+    decoder = target_ids(g.tokenizer, answers, r.device).repeat_interleave(K, 0)
     logits = g.model(**inputs, decoder_input_ids=decoder, use_cache=False).logits
-    nll = F.cross_entropy(
-        logits.float().flatten(0, 1),
-        labels.flatten(),
-        ignore_index=g.tokenizer.pad_token_id,
-        reduction="none",
+    ll = next_token_scores(logits, decoder, g.tokenizer.pad_token_id).view(
+        len(batch), K
     )
-    ll = -nll.view(len(batch), K, -1).sum(-1)
     return -marginal_log_probs(scores, ll).sum()
 
 
@@ -105,16 +98,18 @@ def train(interrupt=False):
     r = WikiFaissRetriever(INDEX, torch.device("cuda"))
     if r.index.ntotal != 100000:
         raise ValueError("Expected the 100k index")
-    g = BartGenerator(r.device)
+    g = NQGenerator(r.device)
     bart = g.model.requires_grad_(True).train()
     query = r.question_encoder.encoder.requires_grad_(True).train()
-    opt = torch.optim.Adam(
-        [
-            dict(params=bart.parameters(), lr=3e-5),
-            dict(params=query.parameters(), lr=1e-5),
-        ],
+    opt = torch.optim.AdamW(
+        list(bart.parameters()) + list(query.parameters()),
+        lr=5e-5,
+        eps=1e-8,
+        weight_decay=0.0,
         fused=True,
     )
+    updates = math.ceil(len(pairs) / BATCH) * EPOCHS
+    scheduler = get_linear_schedule_with_warmup(opt, 0, updates)
     cfg = dict(
         sources=hashes,
         index=file_sha256(INDEX / "manifest.json"),
@@ -124,9 +119,18 @@ def train(interrupt=False):
         seed=42,
         top_k=K,
         effective_batch=BATCH,
-        optimizer="Adam",
-        bart_lr=3e-5,
-        query_lr=1e-5,
+        optimizer="AdamW",
+        weight_decay=0.0,
+        lr=5e-5,
+        schedule="linear",
+        warmup=0,
+        updates=updates,
+        microbatch=2,
+        clip=1.0,
+        source_length=128,
+        target_length=25,
+        label_smoothing=0.0,
+        protocol="nq-reference-v1",
         precision="bf16",
         generator=g.model.config._commit_hash,
     )
@@ -140,6 +144,7 @@ def train(interrupt=False):
         bart.load_state_dict(state["bart"])
         query.load_state_dict(state["query"])
         opt.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
         torch.set_rng_state(state["cpu"])
         torch.cuda.set_rng_state(state["cuda"])
         offset, history = state["offset"], state["history"]
@@ -165,9 +170,11 @@ def train(interrupt=False):
                 1.0,
                 error_if_nonfinite=True,
             )
+            lr = scheduler.get_last_lr()[0]
             opt.step()
+            scheduler.step()
             offset = epoch * len(order) + i + len(batch)
-            history.append(dict(offset=offset, nll=total))
+            history.append(dict(offset=offset, nll=total, lr=lr))
             if interrupt or len(history) % 128 == 0 or i + len(batch) == len(order):
                 atomic_save(
                     prior,
@@ -176,6 +183,7 @@ def train(interrupt=False):
                         bart=bart.state_dict(),
                         query=query.state_dict(),
                         optimizer=opt.state_dict(),
+                        scheduler=scheduler.state_dict(),
                         cpu=torch.get_rng_state(),
                         cuda=torch.cuda.get_rng_state(),
                         offset=offset,
