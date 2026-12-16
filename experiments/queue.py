@@ -9,8 +9,31 @@ import time
 import traceback
 import urllib.request
 
+from contextlib import contextmanager
+
 from .data import ROOT
 from src.rag.natural_questions import write_json
+
+
+@contextmanager
+def queue_lock():
+    """Hold an OS lock that is released if the parent process exits."""
+    ROOT.mkdir(parents=True, exist_ok=True)
+    with (ROOT / "queue.lock").open("a+b") as lock:
+        lock.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            if lock.read(1) == b"":
+                lock.write(b"0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 
 def stage(name, args, outputs):
@@ -133,4 +156,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with queue_lock():
+        main()
