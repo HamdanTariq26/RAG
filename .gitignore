@@ -3,3 +3,12 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 /data/
+
+*.pt
+*.pth
+*.safetensors
+*.faiss
+*.parquet
+*.sqlite
+*.log
+.ipynb_checkpoints/

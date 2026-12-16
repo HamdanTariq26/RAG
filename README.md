@@ -1,4 +1,29 @@
-RAG
+# P13 · Retrieval-Augmented Generation
+
+Run the full experiment queue from this directory with the project environment:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m experiments.queue
+```
+
+Install requirements.txt in a CUDA-enabled PyTorch environment. The first run downloads missing inputs. Restore the archived data directory to reproduce an existing run using the exact index. The queue saves logs and completion/failure markers under data/p13/queue. It emits a Windows notification sound and writes notification.json on exit. Reissue the same command after an outage. A saved training update includes model parameters, AdamW moments, offset, RNG and mixed-precision scaler. Keep each experiment checkout and its data together. On Colab use P13.ipynb from a Drive-backed checkout.
+
+| Entry point | Purpose |
+|---|---|
+| experiments/data.py | Prepare SQuAD v1.1 and its shared passage index |
+| experiments/benchmark.py | Compare learning rates, effective batch sizes and loader workers |
+| experiments/train.py | Joint BART-large and DPR question-encoder training, training-only validation and checkpoint recovery |
+| experiments/evaluate.py | Score the same 100 questions per dataset across five one-factor changes |
+| experiments/aggregate.py | Recompute paired results and error groups from prediction files |
+| experiments/inspect_model.py | Save parameter counts, gradient norms, shapes, activation image and loss curves |
+| experiments/demo.py | Run a local Gradio demo with retrieved passages, document probabilities and candidate scores |
+
+Launch the demo with `python -m experiments.demo squad` or select nq. Inspect data/p13/results.csv for paired changes against each top-five baseline. The most-frequent training answer provides a simple QA comparison. BM25 and random select documents while retaining DPR weights for marginalization. The length and title experiments change the text read by BART at inference. Their document index is fixed. Token containment can match unrelated passages.
+
+Back up the complete data/p13 directory, data/wiki/nq-100k, data/nq, data/squad and the Git checkout including this branch. The Hugging Face cache can be downloaded again at the revisions listed in SOURCES.md. Keep GPU checkpoints, optimizer states, indexes and datasets outside Git. Codex assisted with implementation and experiments. Team contributions require each student's own work and commits.
+
+## Earlier pilot workflows
+
 
 ## Natural Questions pilot
 
