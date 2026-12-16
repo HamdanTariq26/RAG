@@ -35,7 +35,7 @@ class DPRQuestionEmbedder:
 
     def tokenize(self, question: str):
         return self.tokenizer(
-            question, truncation=True, max_length=64, return_tensors="pt",
+            question, truncation=True, max_length=128, return_tensors="pt",
         ).to(self.device)
 
     @torch.inference_mode()

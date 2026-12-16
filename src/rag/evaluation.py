@@ -2,7 +2,7 @@
 
 import string
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import regex
 
@@ -61,3 +61,14 @@ def summarize_predictions(predictions: list[dict]) -> dict:
         for key in ("corpus_coverage", "retrieval_hit", "exact_match")
         for hits in [sum(row[key] for row in predictions)]
     }
+
+
+def token_f1(prediction: str, answers: list[str]) -> float:
+    tokens=normalize_answer(prediction).split()
+    best=0.0
+    for answer in answers:
+        gold=normalize_answer(answer).split()
+        overlap=sum((Counter(tokens)&Counter(gold)).values())
+        if overlap:
+            best=max(best,2*overlap/(len(tokens)+len(gold)))
+    return best

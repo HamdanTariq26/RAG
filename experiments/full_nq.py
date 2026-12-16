@@ -79,6 +79,41 @@ def loss_batch(batch, r, g):
     return -marginal_log_probs(scores, ll).sum()
 
 
+@torch.inference_mode()
+def validate(rows, retriever, generator, epoch, config):
+    path = ROOT / "fit" / f"dev-{epoch}.json"
+    predictions = []
+    if path.exists():
+        saved = json.loads(path.read_text(encoding="utf8"))
+        predictions = saved["predictions"]
+        if saved["config"] != config or [x["id"] for x in predictions] != [
+            q["id"] for q in rows[: len(predictions)]
+        ]:
+            raise ValueError("Incompatible dev predictions")
+    for row in rows[len(predictions) :]:
+        passages, scores = retriever.retrieve(row["question"], K)
+        _, decoded = question_text(retriever.question_encoder, [row["question"]])
+        candidates, ll = generator.score_candidates(
+            decoded[0], passages, max_length=TARGET_LENGTH
+        )
+        score = marginal_log_probs(scores, ll)
+        if not torch.isfinite(score).all():
+            raise ValueError("Invalid dev score")
+        prediction = candidates[score.argmax().item()]
+        predictions.append(
+            dict(
+                id=row["id"],
+                prediction=prediction,
+                answers=row["answers"],
+                em=exact_match(prediction, row["answers"]),
+                passage_ids=[p.id for p in passages],
+            )
+        )
+        if len(predictions) % 100 == 0 or len(predictions) == len(rows):
+            write_json(path, dict(config=config, epoch=epoch, predictions=predictions))
+    return sum(x["em"] for x in predictions) / len(rows)
+
+
 def train(interrupt=False):
     ROOT.mkdir(parents=True, exist_ok=True)
     fit = ROOT / "fit"
@@ -151,7 +186,11 @@ def train(interrupt=False):
         del state
         print("Restored", offset, flush=True)
     write_json(fit / "config.json", cfg)
+    metrics = []
     for epoch in range(EPOCHS):
+        if offset > (epoch + 1) * len(pairs):
+            metrics.append(json.loads((fit / f"epoch-{epoch + 1}.json").read_text()))
+            continue
         order = pairs.copy()
         random.Random(42 + epoch).shuffle(order)
         start = max(0, offset - epoch * len(order))
@@ -200,7 +239,30 @@ def train(interrupt=False):
                 )
                 if interrupt:
                     return
-    atomic_save(
-        fit / "weights.pt",
-        dict(config=cfg, bart=bart.state_dict(), query=query.state_dict()),
+        bart.eval()
+        query.eval()
+        em = validate(rows["dev"], r, g, epoch + 1, cfg)
+        metric = dict(epoch=epoch + 1, dev_em=em, offset=offset)
+        atomic_save(
+            fit / f"epoch-{epoch + 1}.pt",
+            dict(
+                config=cfg,
+                bart=bart.state_dict(),
+                query=query.state_dict(),
+                selection=metric,
+            ),
+        )
+        write_json(fit / f"epoch-{epoch + 1}.json", metric)
+        metrics.append(metric)
+        bart.train()
+        query.train()
+    best = max(metrics, key=lambda item: item["dev_em"])
+    source = fit / f"epoch-{best['epoch']}.pt"
+    write_json(
+        fit / "selection.json",
+        dict(best=best, epochs=metrics, sha256=file_sha256(source)),
     )
+    import shutil
+
+    shutil.copyfile(source, fit / "weights.partial")
+    (fit / "weights.partial").replace(fit / "weights.pt")

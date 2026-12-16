@@ -3,7 +3,7 @@
 import json
 from .full_nq import ROOT, splits
 from .evaluate import VARIANTS
-from src.rag.evaluation import exact_match
+from src.rag.evaluation import exact_match, token_f1
 from src.rag.natural_questions import write_json, normalize_question
 from src.rag.wiki_index import file_sha256
 
@@ -20,7 +20,11 @@ def summarize():
         config = bundle["config"]
         records = bundle["predictions"]
         if (
-            not bundle["complete"]
+            config["variant"] != mode
+            or config["split"] != "test"
+            or config["k"] != (1 if mode == "k1" else 50)
+            or config["protocol"] != "nq-reference-v1"
+            or not bundle["complete"]
             or len(records) != len(test)
             or config["checkpoint_sha256"] != weights
             or config["sources"] != hashes
@@ -34,6 +38,9 @@ def summarize():
         if mode == "baseline":
             reference = records
         summary[mode] = dict(
+            f1_percent=100
+            * sum(token_f1(x["prediction"], x["answers"]) for x in records)
+            / len(test),
             exact_match_percent=100 * sum(x["em"] for x in records) / len(test),
             hits=sum(x["hit"] for x in records) if mode != "frequency" else None,
             gained=sum(x["em"] and not y["em"] for x, y in zip(records, reference)),

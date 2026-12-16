@@ -54,6 +54,12 @@ class RetrievalPolicy:
                         (query, k),
                     )
                 ]
+        if mode == "bm25" and len(ids) < k:
+            # Documents without a matching term tie at zero BM25.
+            ids.extend(
+                i for i in range(min(len(self.r.passages), 2 * k)) if i not in ids
+            )
+            ids = ids[:k]
         while len(ids) < k:
             i = rng.randrange(len(self.r.passages))
             if i not in ids:
@@ -72,6 +78,9 @@ def evaluate(dataset):
     if full:
         from .full_nq import splits, INDEX, WikiFaissRetriever
 
+        from .full_nq import ROOT as directory
+        from src.rag.nq_reference import NQGenerator, question_text, TEST_LENGTH
+
         rows, hashes = splits()
         r = WikiFaissRetriever(INDEX, torch.device("cuda"))
     else:
@@ -79,11 +88,18 @@ def evaluate(dataset):
     evaluation = rows["test" if full else "dev"]
     weights = directory / "fit/weights.pt"
     state = torch.load(weights, map_location="cpu", weights_only=True)
-    g = BartGenerator(r.device)
+    g = NQGenerator(r.device) if full else BartGenerator(r.device)
     g.model.load_state_dict(state["bart"])
     r.question_encoder.encoder.load_state_dict(state["query"])
     if full:
         cfg = state["config"]
+        selected = json.loads((directory / "fit/selection.json").read_text())
+        if (
+            cfg.get("protocol") != "nq-reference-v1"
+            or state["selection"] != selected["best"]
+            or file_sha256(weights) != selected["sha256"]
+        ):
+            raise ValueError("Unexpected test checkpoint")
         if hashes != cfg["sources"] or cfg["index"] != file_sha256(
             INDEX / "manifest.json"
         ):
@@ -113,7 +129,14 @@ def evaluate(dataset):
             generator_passage_words=50 if mode == "short" else None,
         )
         if full:
-            config.update(split="test", sources=hashes, index=cfg["index"])
+            config.pop("max_new_tokens")
+            config.update(
+                split="test",
+                sources=hashes,
+                index=cfg["index"],
+                max_length=TEST_LENGTH,
+                protocol=cfg["protocol"],
+            )
         records = []
         if path.exists():
             saved = json.loads(path.read_text(encoding="utf8"))
@@ -135,8 +158,14 @@ def evaluate(dataset):
                     ]
                 if mode == "untitled":
                     passages = [replace(p, title="") for p in passages]
-                texts, per = g.score_candidates(row["question"], passages)
+                question = row["question"]
+                if full:
+                    _, decoded = question_text(r.question_encoder, [question])
+                    question = decoded[0]
+                texts, per = g.score_candidates(question, passages)
                 marginal = marginal_log_probs(scores, per)
+                if not torch.isfinite(marginal).all():
+                    raise ValueError("Non-finite candidate score")
                 candidates = [
                     dict(text=texts[i], score=marginal[i].item())
                     for i in marginal.argsort(descending=True).tolist()
