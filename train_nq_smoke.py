@@ -122,7 +122,24 @@ def main():
     start = time.perf_counter()
     first_gradients = {}
     history = []
-    for epoch in range(args.epochs):
+    checkpoint = args.output.with_suffix(".resume.pt")
+    first_epoch = 0
+    if args.fixed_batch:
+        optimizer.param_groups[0]["lr"] = 1e-4
+        if checkpoint.exists():
+            state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            if state["selection"] != file_sha256(args.selection) or state["format"] != args.context_format:
+                raise ValueError("Overfit checkpoint configuration mismatch")
+            model.load_state_dict(state["model"])
+            question.load_state_dict(state["query"])
+            optimizer.load_state_dict(state["optimizer"])
+            scaler.load_state_dict(state["scaler"])
+            first_epoch, history, first_gradients = state["epoch"], state["history"], state["gradients"]
+            rng.setstate(state["shuffle"])
+            torch.cuda.set_rng_state(state["cuda_rng"])
+            torch.set_rng_state(state["rng"])
+            del state
+    for epoch in range(first_epoch, args.epochs):
         model.train(not args.fixed_batch)
         question.train(not args.fixed_batch)
         optimizer.zero_grad(set_to_none=True)
@@ -152,7 +169,14 @@ def main():
         history.append({"epoch": epoch + 1, "mean_training_nll": mean_loss})
         print(f"Epoch {epoch + 1}/{args.epochs}: mean training NLL {mean_loss:.4f}", flush=True)
 
-        if args.fixed_batch and mean_loss < 0.05:
+        if args.fixed_batch and (epoch + 1) % 64 == 0:
+            temporary = checkpoint.with_suffix(".partial")
+            torch.save(dict(model=model.state_dict(), query=question.state_dict(), optimizer=optimizer.state_dict(),
+                            scaler=scaler.state_dict(), history=history, gradients=first_gradients, epoch=epoch + 1,
+                            selection=file_sha256(args.selection), format=args.context_format, shuffle=rng.getstate(),
+                            cuda_rng=torch.cuda.get_rng_state(), rng=torch.get_rng_state()), temporary)
+            temporary.replace(checkpoint)
+        if args.fixed_batch and mean_loss < 0.1:
             check = metrics(inspect_predictions(examples, retriever, generator, dtype))
             if check['exact_match_count'] == len(examples) and check['mean_nll'] < 0.1:
                 break
@@ -180,7 +204,7 @@ def main():
             "epoch_limit": args.epochs,
             "fixed_batch": args.fixed_batch,
             "optimizer": "Adam",
-            "bart_lr": GENERATOR_LR,
+            "bart_lr": 1e-4 if args.fixed_batch else GENERATOR_LR,
             "dpr_question_lr": QUESTION_LR,
         },
         "first_step_gradient_norms": first_gradients,

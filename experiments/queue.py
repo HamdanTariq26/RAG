@@ -81,13 +81,13 @@ def main():
                 ["prepare_wiki_index.py"],
                 ["data/wiki/nq-100k/manifest.json"],
             )
-        smoke = Path("data/nq/overfit-fixed-p13.json")
+        smoke = Path("data/nq/overfit-convergence-p13.json")
         stage(
-            "overfit-fixed",
+            "overfit-convergence",
             [
                 "train_nq_smoke.py",
                 "--epochs",
-                "120",
+                "640",
                 "--fixed-batch",
                 "--context-format",
                 "reference",
