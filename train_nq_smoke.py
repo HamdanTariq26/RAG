@@ -80,6 +80,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--context-format", choices=CONTEXT_FORMATS, default="pilot")
+    parser.add_argument("--fixed-batch", action="store_true", help="Disable dropout and accumulate one update over the reviewed batch.")
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("--epochs must be positive")
@@ -122,17 +123,22 @@ def main():
     first_gradients = {}
     history = []
     for epoch in range(args.epochs):
-        model.train()
-        question.train()
+        model.train(not args.fixed_batch)
+        question.train(not args.fixed_batch)
+        optimizer.zero_grad(set_to_none=True)
         losses = []
         shuffled = rng.sample(examples, len(examples))
-        for example in shuffled:
-            optimizer.zero_grad(set_to_none=True)
+        for position, example in enumerate(shuffled, 1):
+            if not args.fixed_batch:
+                optimizer.zero_grad(set_to_none=True)
             with torch.autocast("cuda", dtype=dtype):
                 loss = rag_sequence_loss(example["question"], example["target"], retriever, generator, TOP_K)
             if not torch.isfinite(loss):
                 raise RuntimeError("Training produced a non-finite sequence loss.")
-            scaler.scale(loss).backward()
+            losses.append(loss.detach().item())
+            scaler.scale(loss / len(shuffled) if args.fixed_batch else loss).backward()
+            if args.fixed_batch and position < len(shuffled):
+                continue
             scaler.unscale_(optimizer)
             bart_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             dpr_norm = torch.nn.utils.clip_grad_norm_(question.parameters(), 1.0)
@@ -142,10 +148,14 @@ def main():
                     raise RuntimeError("The first batch did not produce finite, nonzero gradients in both models.")
             scaler.step(optimizer)
             scaler.update()
-            losses.append(loss.detach().item())
         mean_loss = sum(losses) / len(losses)
         history.append({"epoch": epoch + 1, "mean_training_nll": mean_loss})
         print(f"Epoch {epoch + 1}/{args.epochs}: mean training NLL {mean_loss:.4f}", flush=True)
+
+        if args.fixed_batch and mean_loss < 0.05:
+            check = metrics(inspect_predictions(examples, retriever, generator, dtype))
+            if check['exact_match_count'] == len(examples) and check['mean_nll'] < 0.1:
+                break
 
     torch.cuda.synchronize()
     train_seconds = time.perf_counter() - start
@@ -166,7 +176,9 @@ def main():
             "top_k": TOP_K,
             "seed": args.seed,
             "examples": len(examples),
-            "epochs": args.epochs,
+            "epochs": len(history),
+            "epoch_limit": args.epochs,
+            "fixed_batch": args.fixed_batch,
             "optimizer": "Adam",
             "bart_lr": GENERATOR_LR,
             "dpr_question_lr": QUESTION_LR,

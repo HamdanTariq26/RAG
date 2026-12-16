@@ -81,13 +81,14 @@ def main():
                 ["prepare_wiki_index.py"],
                 ["data/wiki/nq-100k/manifest.json"],
             )
-        smoke = Path("data/nq/overfit-reference-p13.json")
+        smoke = Path("data/nq/overfit-fixed-p13.json")
         stage(
-            "overfit-reference",
+            "overfit-fixed",
             [
                 "train_nq_smoke.py",
                 "--epochs",
-                "24",
+                "120",
+                "--fixed-batch",
                 "--context-format",
                 "reference",
                 "--selection",
@@ -101,6 +102,7 @@ def main():
         if (
             evidence["after"]["metrics"]["exact_match_count"]
             != evidence["configuration"]["examples"]
+            or evidence["after"]["metrics"]["mean_nll"] >= 0.1
         ):
             raise RuntimeError("Overfit check failed")
         stage("benchmark", ["-m", "experiments.benchmark"], [ROOT / "benchmark.json"])
