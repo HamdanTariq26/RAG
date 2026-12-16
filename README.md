@@ -1,6 +1,22 @@
 # P13 · Retrieval-Augmented Generation
 
-Run the full experiment queue from this directory with the project environment:
+## Full Natural Questions run
+
+With the existing 100,000-passage Wiki-DPR index and the Falcon environment, start or resume from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m experiments.full_queue
+```
+
+The queue consumes all rows of the DPR Open-NQ train release and expands every annotated answer separately. The release has 79,168 training rows, 8,757 dev and 3,610 test. These are each one below Table 7 of Lewis et al. The dev file is fingerprinted and reserved. The score and all paired retrieval evaluations use the complete official test file. Appendix A specifies greedy Thorough Decoding with 50 passages. The top-one variant changes the count to one. BM25 and random change passage selection only. The reader-length variant takes the first 50 words and the untitled variant removes the title from BART input.
+
+The run starts from pretrained BART-large and the multiset DPR query encoder matching the cached index. Adam jointly minimizes negative marginal log likelihood over the top five documents. The two epochs, effective batch of 32, microbatch of two, seed 42, BF16 and learning rates 3e-5 and 1e-5 are local settings. The experiment uses the public DPR release. Exact identity with the authors' internal files, hyperparameters and initial weights is unverified.
+
+Back up data/p13/nq-full, data/nq/raw and data/wiki/nq-100k. The fit directory contains resume.pt with optimizer and RNG, config.json, curve.json and, once complete, weights.pt. Each periodic save occurs after 128 updates or at the epoch boundary. Progress resumes from the last complete save. Each evaluation file saves every 25 questions and at completion. The queue writes run.log, status.json and verified results.json and sounds a Windows notification on exit. A process killed by a power loss can leave a stale status. Relaunch the same command after a restart.
+
+## Earlier P13 pilot experiments
+
+Run the pilot experiment queue with the project environment:
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m experiments.queue
