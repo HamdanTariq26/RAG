@@ -218,6 +218,8 @@ def main():
     print(f"After training: {final}", flush=True)
     print(f"First-step gradient norms: {first_gradients}", flush=True)
     print(f"Saved {args.output}", flush=True)
+    if args.fixed_batch and (final["exact_match_count"] != len(examples) or final["mean_nll"] >= 0.1):
+        raise RuntimeError("Fixed-batch convergence criterion was not met; see per-example NLL and predictions.")
 
 
 if __name__ == "__main__":
