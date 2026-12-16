@@ -140,6 +140,10 @@ def main():
             torch.set_rng_state(state["rng"])
             del state
     for epoch in range(first_epoch, args.epochs):
+        polish = args.fixed_batch and epoch >= 512
+        if polish:
+            optimizer.param_groups[0]["lr"] = 1e-5
+            optimizer.param_groups[1]["lr"] = 1e-6
         model.train(not args.fixed_batch)
         question.train(not args.fixed_batch)
         optimizer.zero_grad(set_to_none=True)
@@ -148,7 +152,7 @@ def main():
         for position, example in enumerate(shuffled, 1):
             if not args.fixed_batch:
                 optimizer.zero_grad(set_to_none=True)
-            with torch.autocast("cuda", dtype=dtype):
+            with torch.autocast("cuda", dtype=dtype, enabled=not polish):
                 loss = rag_sequence_loss(example["question"], example["target"], retriever, generator, TOP_K)
             if not torch.isfinite(loss):
                 raise RuntimeError("Training produced a non-finite sequence loss.")
