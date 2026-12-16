@@ -1,0 +1,24 @@
+{
+  "index_trials": [
+    {
+      "documents": 10000,
+      "index_bytes": 33437858,
+      "seconds_per_48": 0.005730699999730859,
+      "training_answer_hits": 4
+    },
+    {
+      "documents": 100000,
+      "index_bytes": 334420834,
+      "seconds_per_48": 0.015494399999624875,
+      "training_answer_hits": 6
+    }
+  ],
+  "query_encode_seconds": 1.8094817999999577,
+  "small_index_build_seconds": 0.9886765000001105,
+  "cached_100k_load_seconds": 1.4453604000000269,
+  "train_seconds_per_question": 0.20583850000002712,
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "gpu_bytes": 17074749440,
+  "disk_free_bytes": 280644890624,
+  "platform": "Windows-11-10.0.26300-SP0"
+}

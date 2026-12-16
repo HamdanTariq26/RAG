@@ -1,0 +1,15 @@
+dataset,variant,questions,exact_match_percent,retrieval_hit_percent,annotated_evidence_recall_percent,correct_answer_in_candidates,gained,lost,predictions,sha256
+nq,baseline,100,0.0,9.0,,1,0,0,data\p13\nq\baseline.json,eeabf79fb356bd62aad1636f1d775a791aa97b41cf96df0ebf715fd999e539eb
+nq,k1,100,0.0,3.0,,0,0,0,data\p13\nq\k1.json,dafb05216e251645c8707d0cf4727a8c16c1ee5aabb2428687655f90e189d4c1
+nq,bm25,100,1.0,7.0,,1,1,0,data\p13\nq\bm25.json,7948ef2dfa0d0e798033b2a4d126aeb9260e80f4e66340876e672e618868ab2e
+nq,short,100,0.0,7.0,,1,0,0,data\p13\nq\short.json,fefaf8aa06e648d09b2cd2a2ef9e640a5a42e1de676d77aee8bf0ea6cda80b06
+nq,untitled,100,0.0,9.0,,1,0,0,data\p13\nq\untitled.json,5bee6c9d35ae73683fe3f961284f788153451c22a452041e5071cab0b03460c0
+nq,random,100,0.0,1.0,,0,0,0,data\p13\nq\random.json,86ed496c326ffb25643df523568e04d57b0f7fb612a936346d63dde24b88954b
+nq,frequency,100,0.0,,,,0,0,data\p13\nq\frequency.json,ebf27d881af8b274b1d93e9f218e433518d16414c65af3ab036449840573621f
+squad,baseline,100,15.0,90.0,88.0,40,0,0,data\p13\squad\baseline.json,c05814380029a854932319e6509b86d36ce6c112cd75ac952981bb57d70ac152
+squad,k1,100,28.0,63.0,62.0,28,15,2,data\p13\squad\k1.json,c1bdb737e3c3c037b49ee49ceac4366b2f613b15136608db15783f4ddad6a8de
+squad,bm25,100,25.0,97.0,97.0,45,10,0,data\p13\squad\bm25.json,3ebeeffea71a279e644e87ddd32c8f7b81fdc8a899c1b19f797ad4ed929108da
+squad,short,100,20.0,89.0,88.0,40,6,1,data\p13\squad\short.json,02eb13240e560f733701b3373876c725c971d447b8c4227bfe9efa81906cbd8a
+squad,untitled,100,18.0,90.0,88.0,42,4,1,data\p13\squad\untitled.json,096462a4ad202655a482a62603f401ec86e37c4a237917ddedacea0dfe6d9db1
+squad,random,100,1.0,2.0,1.0,1,1,15,data\p13\squad\random.json,54945286f03e88591de5e027675fa0b254d36eeb7f9e93bde5d8be07cd2a7cc4
+squad,frequency,100,0.0,,,,0,15,data\p13\squad\frequency.json,629d6eab5a335e32f38ae0ba1469b8eff88cb728a28396d98d2a808866138311

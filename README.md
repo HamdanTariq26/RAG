@@ -22,6 +22,20 @@ Launch the demo with `python -m experiments.demo squad` or select nq. Inspect da
 
 Back up the complete data/p13 directory, data/wiki/nq-100k, data/nq, data/squad and the Git checkout including this branch. The Hugging Face cache can be downloaded again at the revisions listed in SOURCES.md. Keep GPU checkpoints, optimizer states, indexes and datasets outside Git. Codex assisted with implementation and experiments. Team contributions require each student's own work and commits.
 
+## Recorded Falcon experiments
+
+**NQ**. Top-five DPR scored 0.0% EM and retrieved an answer string for 9.0% of questions. An accepted answer appeared in its candidate list for 1 of 100 questions.
+
+**SQUAD**. Top-five DPR scored 15.0% EM and retrieved an answer string for 90.0% of questions. An accepted answer appeared in its candidate list for 40 of 100 questions.
+
+On SQuAD, top-one DPR improved EM while reducing annotated-paragraph recall. The five-passage decoder proposed correct answers on more questions but frequently selected a different candidate. For the Edward John Noble question, top one returned Life Savers and top five selected Endo. BM25 selected the annotated paragraph more often than top-five DPR. Truncating generator input or removing titles improved EM on this split. Random retrieval lost most of the accuracy.
+
+On NQ, BM25 produced one correct answer (Japan). The other RAG conditions scored zero. The annotated full-scale RAG-Sequence result in Lewis et al., Table 1, is 44.5% on the NQ test split. Here the model trained on 184 questions and searched a reduced index on a different split. These results do not establish a reproduction of the published accuracy. One correct candidate was present under the dense top-five baseline and did not win.
+
+The index capacity comparison used training queries only. Keeping the original NQ pilot preserved comparability. SQuAD used a larger budget of 512 training paragraphs and 100 dev paragraphs. Budgets were chosen as pilot ceilings and checked against the benchmark; they are not measured hardware maxima.
+
+See [paired results](evidence/results.csv), [artifact fingerprints](evidence/verification.json) and [loss curves](evidence/curves.png). Prediction files, logs, optimizer checkpoints and the locally executed notebook are in data/p13.
+
 ## Earlier pilot workflows
 
 

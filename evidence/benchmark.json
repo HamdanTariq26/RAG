@@ -1,0 +1,41 @@
+{
+  "trials": [
+    {
+      "lr": 1e-05,
+      "accumulation": 1,
+      "seconds_for_8": 3.5729261999995288,
+      "validation_nll": 19.927115201950073,
+      "peak_bytes": 8860564992
+    },
+    {
+      "lr": 3e-05,
+      "accumulation": 1,
+      "seconds_for_8": 1.646708000000217,
+      "validation_nll": 17.56302797794342,
+      "peak_bytes": 8852071424
+    },
+    {
+      "lr": 1e-05,
+      "accumulation": 4,
+      "seconds_for_8": 1.3714851999993698,
+      "validation_nll": 28.73844313621521,
+      "peak_bytes": 10591081984
+    },
+    {
+      "lr": 3e-05,
+      "accumulation": 4,
+      "seconds_for_8": 1.3217870999997103,
+      "validation_nll": 21.326335430145264,
+      "peak_bytes": 10592757248
+    }
+  ],
+  "workers": 0,
+  "loader_seconds": {
+    "0": 0.0038473000004159985,
+    "2": 11.216198000000077
+  },
+  "lr": 3e-05,
+  "accumulation": 1,
+  "index_load_seconds": 1.4453604000000269,
+  "device": "NVIDIA GeForce RTX 5060 Ti"
+}
