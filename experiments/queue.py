@@ -34,8 +34,12 @@ def main():
     directory.mkdir(exist_ok=True)
     state="failed"
     try:
+        if not Path("data/nq/pilot.json").exists():
+            stage("prepare-nq",["prepare_nq_pilot.py"],["data/nq/pilot.json"])
+        if not Path("data/wiki/nq-100k/manifest.json").exists():
+            stage("index-nq",["prepare_wiki_index.py"],["data/wiki/nq-100k/manifest.json"])
         smoke=Path("data/nq/overfit-p13.json")
-        stage("overfit",["train_nq_smoke.py","--epochs","24","--output",str(smoke)],[smoke])
+        stage("overfit",["train_nq_smoke.py","--epochs","24","--selection","configs/nq-overfit.json","--output",str(smoke)],[smoke])
         evidence=json.loads(smoke.read_text(encoding="utf8"))
         if evidence["after"]["metrics"]["exact_match_count"]!=evidence["configuration"]["examples"]:
             raise RuntimeError("Overfit check failed")
@@ -57,6 +61,7 @@ def main():
             from .evaluate import VARIANTS
             stage(ds+"-eval",["-m","experiments.evaluate",ds],[ROOT/ds/f"{mode}.json" for mode in VARIANTS])
         stage("aggregate",["-m","experiments.aggregate"],[ROOT/"results.csv"])
+        stage("internals",["-m","experiments.inspect_model"],[ROOT/"internals.png",ROOT/"internals.json",ROOT/"curves.png"])
         state="complete"
     except Exception:
         (directory/"failure.log").write_text(traceback.format_exc(),encoding="utf8")

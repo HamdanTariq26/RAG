@@ -1,0 +1,42 @@
+[
+  {
+    "target": "1903",
+    "evidence_id": "17278297",
+    "id": "594953ee3c4fe93841cde9ee9e3fbd43eb9bba07180393c996470fb4fc51e479"
+  },
+  {
+    "target": "31 October 1975",
+    "evidence_id": "3165979",
+    "id": "cd5d15962e2460b1a7e0fa071c82018fe559d2b9cb7e50b4d4455376ed7c0f99"
+  },
+  {
+    "target": "Hennes & Mauritz",
+    "evidence_id": "3105160",
+    "id": "d09cc44ef1a4ae15fead7a0787ad416b1716b35e1d6e36705b57f318a615b5da"
+  },
+  {
+    "target": "Kings Island",
+    "evidence_id": "3207414",
+    "id": "461b65500d329e294a96c05cca2fca7e23aa37069e057a723078ba0028aa1be5"
+  },
+  {
+    "id": "ce4acc169c3bf08fb5acda229e6bb27589928dcb5c50159b0374b58826d59c84",
+    "target": "Jackie Robinson",
+    "evidence_id": "3109344"
+  },
+  {
+    "id": "76daa39adf08bfee81722754a19e5a48fd44e71347b61fdff42352048e5a418e",
+    "target": "Tania Raymonde",
+    "evidence_id": "17365710"
+  },
+  {
+    "id": "6e8627616f81ee41d19c431b1d66696c8495023d8a03d72d9ead731a76be27fe",
+    "target": "Napa , California",
+    "evidence_id": "17284085"
+  },
+  {
+    "id": "8f168a9d5418ee5ad632fa40c127ffa902bd6a032b581de9b521a2969dcaeb56",
+    "target": "John McCrae",
+    "evidence_id": "10235088"
+  }
+]

@@ -15,12 +15,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question")
     corpus_options = parser.add_mutually_exclusive_group()
-    corpus_options.add_argument("--corpus", type=Path, default=Path("example/passages.json"))
+    corpus_options.add_argument("--corpus", type=Path)
     corpus_options.add_argument("--index-dir", type=Path, help="Use a saved Wiki-DPR FAISS index")
     parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--generator-model", default=GENERATOR_MODEL)
     parser.add_argument("--context-format", choices=CONTEXT_FORMATS, default="reference")
     args = parser.parse_args()
+
+    if args.index_dir is None and args.corpus is None:
+        args.index_dir = Path("data/wiki/nq-100k")
 
     if not args.question.strip():
         parser.error("question must contain text")
