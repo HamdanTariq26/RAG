@@ -7,3 +7,6 @@ regex==2026.12.6
 
 gradio==5.49.1
 matplotlib==3.10.8
+nbclient>=0.10,<1
+nbformat>=5.10,<6
+ipykernel>=6,<8
