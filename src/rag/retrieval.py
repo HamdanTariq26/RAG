@@ -12,6 +12,8 @@ from transformers import (
 
 CONTEXT_MODEL = "facebook/dpr-ctx_encoder-single-nq-base"
 QUESTION_MODEL = "facebook/dpr-question_encoder-single-nq-base"
+CONTEXT_REVISION = "bb21a3c2b1656d60c6a8e920283bc40dabddadb8"
+QUESTION_REVISION = "d04a52f6d2f96c60117a925e8c24c4043a75f265"
 PASSAGE_BATCH_SIZE = 32
 
 
@@ -25,6 +27,8 @@ class Passage:
 class DPRQuestionEmbedder:
     def __init__(self, model_id: str, device: torch.device, *, revision: str | None = None):
         self.device = device
+        if revision is None and model_id == QUESTION_MODEL:
+            revision = QUESTION_REVISION
         self.tokenizer = DPRQuestionEncoderTokenizerFast.from_pretrained(model_id, revision=revision)
         self.encoder = DPRQuestionEncoder.from_pretrained(model_id, revision=revision)
         self.encoder.to(device).eval().requires_grad_(False)
@@ -47,8 +51,8 @@ class DPRRetriever:
         self.passages = tuple(passages)
         self.device = device
 
-        tokenizer = DPRContextEncoderTokenizerFast.from_pretrained(CONTEXT_MODEL)
-        encoder = DPRContextEncoder.from_pretrained(CONTEXT_MODEL)
+        tokenizer = DPRContextEncoderTokenizerFast.from_pretrained(CONTEXT_MODEL, revision=CONTEXT_REVISION)
+        encoder = DPRContextEncoder.from_pretrained(CONTEXT_MODEL, revision=CONTEXT_REVISION)
         encoder.to(device).eval().requires_grad_(False)
         embeddings = []
         for start in range(0, len(passages), PASSAGE_BATCH_SIZE):

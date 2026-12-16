@@ -23,8 +23,9 @@ class BartGenerator:
             raise ValueError(f"Unknown BART context format: {context_format}")
         self.context_format = context_format
         self.device = device
-        self.tokenizer = AutoTokenizer.from_pretrained(model_id)
-        self.model = BartForConditionalGeneration.from_pretrained(model_id)
+        revision = "cb48c1365bd826bd521f650dc2e0940aee54720c" if model_id == GENERATOR_MODEL else None
+        self.tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
+        self.model = BartForConditionalGeneration.from_pretrained(model_id, revision=revision)
         self.model.to(device).eval().requires_grad_(False)
 
     def context_inputs(self, question: str, passages: list[Passage]):
