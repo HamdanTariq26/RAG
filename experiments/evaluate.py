@@ -1,0 +1,102 @@
+"""Paired retrieval and generator-input ablations with per-question evidence."""
+import argparse
+import hashlib
+import json
+import random
+import re
+import sqlite3
+from dataclasses import replace
+from collections import Counter
+import numpy as np
+import torch
+from .data import ROOT, load_data
+from src.rag.generation import BartGenerator
+from src.rag.evaluation import answer_tokens, exact_match, normalize_answer
+from src.rag.natural_questions import write_json
+from src.rag.sequence import marginal_log_probs
+from src.rag.wiki_index import file_sha256
+
+VARIANTS=("baseline","k1","bm25","short","untitled","random","frequency")
+
+class RetrievalPolicy:
+    def __init__(self, directory, retriever):
+        self.r=retriever
+        self.db=sqlite3.connect(directory/"bm25.sqlite")
+        with self.db:
+            self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS corpus USING fts5(title,text)")
+            if not self.db.execute("SELECT rowid FROM corpus LIMIT 1").fetchone():
+                self.db.executemany("INSERT INTO corpus(rowid,title,text) VALUES(?,?,?)",
+                                    ((i+1,p.title,p.text) for i,p in enumerate(retriever.passages)))
+
+    def retrieve(self,row,mode,k):
+        if mode not in ("bm25","random"):
+            return self.r.retrieve(row["question"],k)
+        seed=hashlib.sha256(("42"+row["id"]).encode()).digest()
+        rng=random.Random(seed)
+        ids=[]
+        if mode=="bm25":
+            tokens=re.findall(r"\w+",row["question"])
+            if tokens:
+                query=" OR ".join('"'+token+'"' for token in tokens)
+                ids=[i-1 for i, in self.db.execute("SELECT rowid FROM corpus WHERE corpus MATCH ? ORDER BY rank,rowid LIMIT ?",(query,k))]
+        while len(ids)<k:
+            i=rng.randrange(len(self.r.passages))
+            if i not in ids:
+                ids.append(i)
+        vectors=torch.from_numpy(self.r.index.reconstruct_batch(np.array(ids,dtype=np.int64))).to(self.r.device)
+        scores=vectors@self.r.question_encoder.encode(row["question"])[0]
+        return [self.r.passages[i] for i in ids],scores
+
+@torch.inference_mode()
+def evaluate(dataset):
+    directory=ROOT/dataset
+    rows,r=load_data(dataset,torch.device("cuda"))
+    weights=directory/"fit/weights.pt"
+    state=torch.load(weights,map_location="cpu",weights_only=True)
+    g=BartGenerator(r.device)
+    g.model.load_state_dict(state["bart"])
+    r.question_encoder.encoder.load_state_dict(state["query"])
+    train_ids=set(state["config"]["train_ids"])
+    assert train_ids.isdisjoint(row["id"] for row in rows["dev"])
+    common=Counter(row["answers"][0] for row in rows["train"] if row["id"] in train_ids).most_common(1)[0][0]
+    del state
+    policy=RetrievalPolicy(directory,r)
+    fingerprint=file_sha256(weights)
+    for mode in VARIANTS:
+        path=directory/f"{mode}.json"
+        config=dict(dataset=dataset,variant=mode,seed=42,checkpoint_sha256=fingerprint,k=1 if mode=="k1" else 5,
+                    reference_input=True,decoding="greedy thorough",max_new_tokens=24,
+                    precision="float32",generator_passage_words=50 if mode=="short" else None)
+        records=[]
+        if path.exists():
+            saved=json.loads(path.read_text(encoding="utf8"))
+            if saved["config"]!=config:
+                raise ValueError(f"Stale config at {path}")
+            records=saved["predictions"]
+            assert [x["id"] for x in records]==[x["id"] for x in rows["dev"][:len(records)]]
+        for row in rows["dev"][len(records):]:
+            passages=[]
+            candidates=[]
+            prediction=common
+            if mode!="frequency":
+                passages,scores=policy.retrieve(row,mode,config["k"])
+                if mode=="short":
+                    passages=[replace(p,text=" ".join(p.text.split()[:50])) for p in passages]
+                if mode=="untitled":
+                    passages=[replace(p,title="") for p in passages]
+                texts,per=g.score_candidates(row["question"],passages)
+                marginal=marginal_log_probs(scores,per)
+                candidates=[dict(text=texts[i],score=marginal[i].item()) for i in marginal.argsort(descending=True).tolist()]
+                prediction=candidates[0]["text"]
+            aliases=[" "+" ".join(answer_tokens(a))+" " for a in row["answers"]]
+            hit=any(a in " "+" ".join(answer_tokens(p.text))+" " for p in passages for a in aliases)
+            records.append(dict(id=row["id"],question=row["question"],answers=row["answers"],prediction=prediction,
+                                hit=hit,em=exact_match(prediction,row["answers"]),passage_ids=[p.id for p in passages],candidates=candidates))
+            write_json(path,dict(config=config,predictions=records,complete=len(records)==len(rows["dev"])))
+        print(dataset,mode,len(records),sum(x["em"] for x in records),flush=True)
+    policy.db.close()
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("dataset",choices=("nq","squad"))
+    evaluate(parser.parse_args().dataset)
