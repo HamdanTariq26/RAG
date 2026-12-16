@@ -68,14 +68,30 @@ class RetrievalPolicy:
 @torch.inference_mode()
 def evaluate(dataset):
     directory = ROOT / dataset
-    rows, r = load_data(dataset, torch.device("cuda"))
+    full = dataset == "nq-full"
+    if full:
+        from .full_nq import splits, INDEX, WikiFaissRetriever
+
+        rows, hashes = splits()
+        r = WikiFaissRetriever(INDEX, torch.device("cuda"))
+    else:
+        rows, r = load_data(dataset, torch.device("cuda"))
+    evaluation = rows["test" if full else "dev"]
     weights = directory / "fit/weights.pt"
     state = torch.load(weights, map_location="cpu", weights_only=True)
     g = BartGenerator(r.device)
     g.model.load_state_dict(state["bart"])
     r.question_encoder.encoder.load_state_dict(state["query"])
-    train_ids = set(state["config"]["train_ids"])
-    assert train_ids.isdisjoint(row["id"] for row in rows["dev"])
+    if full:
+        cfg = state["config"]
+        if hashes != cfg["sources"] or cfg["index"] != file_sha256(
+            INDEX / "manifest.json"
+        ):
+            raise ValueError("Dataset or index changed after training")
+        train_ids = {row["id"] for row in rows["train"]}
+    else:
+        train_ids = set(state["config"]["train_ids"])
+    assert train_ids.isdisjoint(row["id"] for row in evaluation)
     common = Counter(
         row["answers"][0] for row in rows["train"] if row["id"] in train_ids
     ).most_common(1)[0][0]
@@ -89,13 +105,15 @@ def evaluate(dataset):
             variant=mode,
             seed=42,
             checkpoint_sha256=fingerprint,
-            k=1 if mode == "k1" else 5,
+            k=1 if mode == "k1" else (50 if full else 5),
             reference_input=True,
             decoding="greedy thorough",
             max_new_tokens=24,
             precision="float32",
             generator_passage_words=50 if mode == "short" else None,
         )
+        if full:
+            config.update(split="test", sources=hashes, index=cfg["index"])
         records = []
         if path.exists():
             saved = json.loads(path.read_text(encoding="utf8"))
@@ -103,9 +121,9 @@ def evaluate(dataset):
                 raise ValueError(f"Stale config at {path}")
             records = saved["predictions"]
             assert [x["id"] for x in records] == [
-                x["id"] for x in rows["dev"][: len(records)]
+                x["id"] for x in evaluation[: len(records)]
             ]
-        for row in rows["dev"][len(records) :]:
+        for row in evaluation[len(records) :]:
             passages = []
             candidates = []
             prediction = common
@@ -142,12 +160,14 @@ def evaluate(dataset):
                     candidates=candidates,
                 )
             )
+            if full and len(records) % 25 and len(records) != len(evaluation):
+                continue
             write_json(
                 path,
                 dict(
                     config=config,
                     predictions=records,
-                    complete=len(records) == len(rows["dev"]),
+                    complete=len(records) == len(evaluation),
                 ),
             )
         print(dataset, mode, len(records), sum(x["em"] for x in records), flush=True)
@@ -156,5 +176,5 @@ def evaluate(dataset):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("dataset", choices=("nq", "squad"))
+    parser.add_argument("dataset", choices=("nq", "squad", "nq-full"))
     evaluate(parser.parse_args().dataset)
