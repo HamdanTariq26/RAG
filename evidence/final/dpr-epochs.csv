@@ -1,0 +1,9 @@
+checkpoint,search,questions,hits_at_1,hits_at_5,hits_at_10,hits_at_20,hits_at_50,unique_top1,unique_top50,mean_pair_cosine,most_common_id,title,occurrences
+pretrained,FAISS,3610,265,551,733,947,1231,2805,49173,0.5875139627382553,17330144,"""Incredibles 2""",10
+pretrained,exact,3610,267,552,737,953,1240,2804,49203,0.5875139627382553,17330144,"""Incredibles 2""",10
+epoch-1,FAISS,3610,56,174,272,417,638,427,8797,0.976598346332127,17333252,"""PowerLinks Media""",419
+epoch-1,exact,3610,54,185,292,438,652,411,8218,0.976598346332127,17365228,"""David Deutsch (ad executive)""",475
+epoch-2,FAISS,3610,2,21,34,59,149,2,175,0.9993152131143292,10245168,"""Energy service company""",3603
+epoch-2,exact,3610,2,21,35,56,162,2,170,0.9993152131143292,10245168,"""Energy service company""",3603
+epoch-3,FAISS,3610,7,21,37,62,156,5,83,0.99961461655403,10245170,"""Energy service company""",1813
+epoch-3,exact,3610,7,21,38,60,171,5,76,0.99961461655403,10245170,"""Energy service company""",1811
